@@ -1,0 +1,19 @@
+; Initial zone file for the DomiSML managed zone (SML_DNS_ZONE).
+; All names are relative to the zone origin, so the same file is used for any zone name.
+; At first start it is copied to /var/cache/bind/db.<SML_DNS_ZONE> (see docker-compose.yml).
+$TTL 60
+@   IN  SOA ns1 root (
+            2026121001 ; Serial
+            3600       ; Refresh
+            1800       ; Retry
+            1209600    ; Expire
+            60 )       ; Minimum TTL
+@   IN  NS  ns1
+; name servers - A records
+ns1 IN  A   172.30.0.2
+
+;; --------------------------------
+;; Test records
+;; --------------------------------
+;; simple A type test record for "smoke testing"
+test IN  A   127.0.0.1

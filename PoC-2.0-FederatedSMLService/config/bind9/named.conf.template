@@ -1,0 +1,32 @@
+// BIND9 authoritative DNS server for the DomiSML managed zone @SML_DNS_ZONE@.
+// DomiSML registers the participant/SMP records with DNS dynamic updates (RFC 2136)
+// and lists the zone records with zone transfer (AXFR).
+//
+// Template: at container start, @SML_DNS_ZONE@ is replaced with the value of the
+// SML_DNS_ZONE environment variable and the result is written to /etc/bind/named.conf
+// (see the bind9 service in docker-compose.yml).
+
+acl "domisml" {
+    127.0.0.1;
+    172.30.0.10;   // domisml service (see docker-compose.yml)
+};
+
+options {
+    directory "/var/cache/bind";
+    listen-on { any; };
+    listen-on-v6 { none; };
+    dnssec-validation no;
+    recursion no;
+    allow-query { any; };
+    allow-transfer { none; };
+    allow-update { none; };
+};
+
+zone "@SML_DNS_ZONE@." IN {
+    type primary;
+    // the zone file is copied from /etc/bind-init/db.zone.template at first start
+    file "/var/cache/bind/db.@SML_DNS_ZONE@";
+    journal "/var/cache/bind/db.@SML_DNS_ZONE@.jnl";
+    allow-update { domisml; };
+    allow-transfer { domisml; };
+};

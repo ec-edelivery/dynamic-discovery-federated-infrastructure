@@ -1,0 +1,100 @@
+# Federated SML Service PoC: DomiSML 5.1 (Spring Boot) with PostgreSQL and BIND9.
+#
+# - postgres: DomiSML database
+# - bind9:    authoritative DNS server for zone ${SML_DNS_ZONE}, updated by DomiSML
+# - domisml:  DomiSML service, registers SMPs/participants as NAPTR records
+#             directly in ${SML_DNS_ZONE}
+#
+# SML_DNS_ZONE (top domain) is set in .env, default sml.tech.ecosystem.org.
+#
+# Start:  docker compose -f PoC-2.0-FederatedSMLService/docker-compose.yml up -d --build
+# Reset:  docker compose -f PoC-2.0-FederatedSMLService/docker-compose.yml down -v
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: fsml-postgres
+    environment:
+      POSTGRES_DB: domisml
+      POSTGRES_USER: sml
+      POSTGRES_PASSWORD: changeme
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sml -d domisml"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:15432:5432"
+    networks:
+      fsml-net:
+        ipv4_address: 172.30.0.3
+
+  bind9:
+    image: internetsystemsconsortium/bind9:9.18
+    container_name: fsml-bind9
+    # generate named.conf for the zone SML_DNS_ZONE, copy the initial zone file to the
+    # writable volume (only at first start), then run named in the foreground with
+    # logging to stdout/stderr
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        sed "s/@SML_DNS_ZONE@/$${SML_DNS_ZONE}/g" /etc/bind-init/named.conf.template > /etc/bind/named.conf
+        [ -f "/var/cache/bind/db.$${SML_DNS_ZONE}" ] || cp /etc/bind-init/db.zone.template "/var/cache/bind/db.$${SML_DNS_ZONE}"
+        chown -R bind:bind /var/cache/bind
+        exec /usr/sbin/named -u bind -g -c /etc/bind/named.conf
+    environment:
+      SML_DNS_ZONE: ${SML_DNS_ZONE:-sml.tech.ecosystem.org}
+    volumes:
+      - ./config/bind9:/etc/bind-init:ro
+      - bind9-data:/var/cache/bind
+    ports:
+      - "55:53/tcp"
+      - "55:53/udp"
+    networks:
+      fsml-net:
+        ipv4_address: 172.30.0.2
+
+  domisml:
+    image: domisml:5.1.0.4
+    build:
+      context: ./docker-domisml
+    container_name: fsml-domisml
+    depends_on:
+      postgres:
+        condition: service_healthy
+      bind9:
+        condition: service_started
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: domisml
+      DB_USER: sml
+      DB_PASSWORD: changeme
+      DNS_ENABLED: "true"
+      DNS_SERVER: bind9
+      DNS_DOMAIN: ${SML_DNS_ZONE:-sml.tech.ecosystem.org}
+      DNS_ZONE: ${SML_DNS_ZONE:-sml.tech.ecosystem.org}
+      PARTICIPANT_ID_REGEXP: ^.*$$
+      JAVA_OPTS: -Xms256m -Xmx1g
+    volumes:
+      - domisml-data:/data
+    ports:
+      - "18080:8080"
+    networks:
+      fsml-net:
+        ipv4_address: 172.30.0.10
+
+volumes:
+  postgres-data:
+  bind9-data:
+  domisml-data:
+
+networks:
+  fsml-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
